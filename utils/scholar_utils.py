@@ -29,6 +29,7 @@ from utils.claude_utils import cache_path_for, read_cache, write_cache
 cur_dir = os.path.dirname(os.path.realpath(__file__))
 load_dotenv(os.path.join(cur_dir, "../.env"))
 S2_API_KEY = os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
+OPENALEX_API_KEY = os.environ.get("OPENALEX_API_KEY")
 print(f"Semantic Scholar API key: {'Set' if S2_API_KEY else 'Not Set'}")
 
 
@@ -44,6 +45,9 @@ class LookupFailed(Exception):
 
 
 _arxiv_lock = threading.Lock()
+# Titles no index confirmed. Searches often propose the same paper repeatedly,
+# and each repeat would use up more of the daily lookup allowance.
+_unconfirmed = set()
 
 
 def _get(url: str, params: Dict, headers: Optional[Dict] = None, attempts: int = 3):
@@ -82,6 +86,10 @@ def _search_openalex(title: str) -> List[Dict]:
     rsp = _get(
         "https://api.openalex.org/works",
         params={"filter": f"title.search:{words}", "per-page": 10},
+        # Without a (free) key, OpenAlex allows about 100 lookups a day.
+        headers=(
+            {"Authorization": f"Bearer {OPENALEX_API_KEY}"} if OPENALEX_API_KEY else {}
+        ),
     )
     records = []
     for work in rsp.json().get("results") or []:
@@ -95,6 +103,10 @@ def _search_openalex(title: str) -> List[Dict]:
         name = source.get("display_name") or ""
         if "arxiv" in name.lower():
             name = "arXiv"
+        # OpenAlex lists CVPR as "<name>/Proceedings - <name>/Proceedings".
+        name = name.split("/Proceedings")[0]
+        if name.islower():
+            name = name.title()
         records.append(
             {
                 "title": work.get("title"),
@@ -226,6 +238,8 @@ def s2_title_search(
     cached = read_cache(cache_path)
     if cached is not None:
         return cached
+    if (title_query, cutoff_date) in _unconfirmed:
+        return None
 
     # Without a key Semantic Scholar mostly answers 429, so try it last.
     sources = [_search_openalex, _search_arxiv]
@@ -246,6 +260,7 @@ def s2_title_search(
             write_cache(cache_path, match)
             return match
 
+    _unconfirmed.add((title_query, cutoff_date))
     note = f" ({'; '.join(failures)})" if failures else ""
     print(f"      ⚠️ Not cited, no index confirmed it: '{title_query}'{note}")
     return None

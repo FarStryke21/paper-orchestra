@@ -60,7 +60,7 @@ The `claude-backend` branch runs every agent through the local `claude` CLI, usi
 - **Resume:** answers are cached in `<output_dir>/llm_cache`. If a run stops, for example at a usage limit, rerun the same command. Delete the folder to start fresh.
 - **Models:** `claude-opus-5-6` by default, with `claude-sonnet-5-6` for literature search. Change with the `--*_model_name` flags. Gemini model names still work if you have a key.
 - **Diagrams:** drawn as TikZ, since Claude does not generate images.
-- **Citations:** a paper is cited only if OpenAlex, arXiv or Semantic Scholar has a matching title. `SEMANTIC_SCHOLAR_API_KEY` in `.env` is optional and gives better venue data.
+- **Citations:** a paper is cited only if OpenAlex, arXiv or Semantic Scholar has a matching title. A paper needs well over 100 lookups, which is about the daily limit for OpenAlex without a key, so put a free `OPENALEX_API_KEY` in `.env`. `SEMANTIC_SCHOLAR_API_KEY` is optional and gives better venue data.
 - **Settings:** `CLAUDE_EFFORT` (default `high`), `CLAUDE_MAX_CONCURRENCY` (default `4`), `CLAUDE_CALL_TIMEOUT_SEC` (default `1800`).
 - **Usage:** each call is logged in `<output_dir>/claude_usage.jsonl`. The dollar figures are list prices, not charges on a subscription.
 - **Tests:** `~/.venvs/paper_orchestra/bin/python -m pytest tests`

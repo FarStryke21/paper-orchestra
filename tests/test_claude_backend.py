@@ -111,6 +111,14 @@ def test_plot_runs_isolated(monkeypatch):
     assert execute_plot_code_worker("raise SystemExit(3)") is None
 
 
+def test_plot_that_closes_its_own_figure_is_kept():
+    code = (
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "ax.plot([1, 2])\nfig.savefig('mine.png')\nplt.close(fig)"
+    )
+    assert base64.b64decode(execute_plot_code_worker(code))[:2] == b"\xff\xd8"
+
+
 def test_tikz_renders_and_reports_errors():
     good = r"\documentclass[tikz]{standalone}\begin{document}\tikz\draw(0,0)--(1,1);\end{document}"
     image, error = claude_utils.render_tikz(good)
@@ -141,6 +149,10 @@ def test_lookup_falls_through_failed_and_empty_sources(monkeypatch):
     monkeypatch.setattr(scholar_utils, "_search_s2", down)
     assert scholar_utils.s2_title_search("A Paper")["abstract"] == "text"
     monkeypatch.setattr(scholar_utils, "_search_arxiv", down)
+    assert scholar_utils.s2_title_search("A Paper") is None
+
+    # An unconfirmed title is not looked up again.
+    monkeypatch.setattr(scholar_utils, "_search_arxiv", lambda t: [_record(t)])
     assert scholar_utils.s2_title_search("A Paper") is None
 
 

@@ -299,6 +299,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 with open("plot_code.py", encoding="utf-8") as f:
     code = f.read()
+# Generated code often saves its own copy and closes the figure. Keep it open,
+# or there is nothing left to save below.
+plt.close = lambda *args, **kwargs: None
 exec(compile(code, "plot_code.py", "exec"), {"__name__": "__main__"})
 if plt.get_fignums():
     plt.savefig("__figure__.jpeg", format="jpeg", bbox_inches="tight", dpi=300)
@@ -346,6 +349,7 @@ def execute_plot_code_worker(code_text: str) -> str:
             return None
         figure_path = os.path.join(cwd, "__figure__.jpeg")
         if not os.path.exists(figure_path):
+            print("Error executing plot code: it did not create a figure")
             return None
         with open(figure_path, "rb") as f:
             return base64.b64encode(f.read()).decode("utf-8")
