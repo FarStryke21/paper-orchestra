@@ -176,6 +176,9 @@ def compile_latex(cwd, pdf_file, texfile_name="template", timeout=30):
     env = dict(os.environ)
     for var in ["TEXINPUTS", "TEXMFHOME", "TEXMF", "TEXMFVAR", "TEXMFCONFIG"]:
         env.pop(var, None)
+    # Fixed PDF timestamps make recompiled files identical, so a resumed run can
+    # reuse cached responses to prompts that include the PDF.
+    env["SOURCE_DATE_EPOCH"] = "1735689600"
 
     commands = [
         ["pdflatex", "-interaction=nonstopmode", f"{texfile_name}.tex"],

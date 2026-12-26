@@ -247,6 +247,10 @@ class PlottingAgent:
                     print(f"[ERROR] Failed processing {plan.get('figure_id')}: {e}")
                     traceback.print_exc()
 
+        # Figures finish in any order; keep the order of the plan.
+        plan_order = [plan.get("figure_id") for plan in plotting_plan]
+        results.sort(key=lambda res: plan_order.index(res["figure_id"]))
+
         if output_filepath:
             output_dir = os.path.dirname(output_filepath)
             os.makedirs(output_dir, exist_ok=True)

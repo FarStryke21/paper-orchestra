@@ -27,6 +27,7 @@ from methods.prompts.literature_review_agent import (
 )
 from utils.gemini_utils import call_gemini_with_contents, parse_gemini_latex_results
 from utils.scholar_utils import s2_title_search
+from utils.claude_utils import DEFAULT_CLAUDE_SEARCH_MODEL, is_claude_model
 
 
 class CandidatePaper(BaseModel):
@@ -200,6 +201,11 @@ class HybridLiteratureAgent:
             f"   📊 Phase 1b: Semantic Scholar Enrichment (Rate-limited, sequential)..."
         )
         import time
+
+        # Searches finish in any order. Restore task order so that a resumed run
+        # builds the same prompts and can reuse cached responses.
+        task_order = {id(task): i for i, task in enumerate(active_tasks)}
+        all_candidates_with_tasks.sort(key=lambda item: task_order[id(item["task"])])
 
         for item in all_candidates_with_tasks:
             # wait 1s per query to avoid SS rate limits!
@@ -462,7 +468,11 @@ class HybridLiteratureAgent:
             """
 
         response_dict = call_gemini_with_contents(
-            model_name="gemini-3-flash-preview",
+            model_name=(
+                DEFAULT_CLAUDE_SEARCH_MODEL
+                if is_claude_model(self.model_name)
+                else "gemini-3-flash-preview"
+            ),
             contents=[prompt],
             generation_configs={
                 "tools": [self.google_search_tool],
@@ -550,14 +560,17 @@ class HybridLiteratureAgent:
             p.citation_key = unique_key
             seen_keys.add(unique_key)
 
-            author_str = " and ".join(p.authors) if p.authors else "Unknown"
+            def tex(value):
+                return re.sub(r"(?<!\\)([&%#_])", r"\\\1", str(value))
+
+            author_str = tex(" and ".join(p.authors)) if p.authors else "Unknown"
             entry_type = "article" if p.journal else "inproceedings"
 
-            entry = f"@{entry_type}{{{p.citation_key},\n  title={{{p.title}}},\n  author={{{author_str}}},\n"
+            entry = f"@{entry_type}{{{p.citation_key},\n  title={{{tex(p.title)}}},\n  author={{{author_str}}},\n"
             if p.journal:
-                entry += f"  journal={{{p.journal}}},\n"
+                entry += f"  journal={{{tex(p.journal)}}},\n"
             else:
-                entry += f"  booktitle={{{p.venue}}},\n"
+                entry += f"  booktitle={{{tex(p.venue)}}},\n"
             entry += f"  year={{{p.year}}}"
             if p.volume:
                 entry += f",\n  volume={{{p.volume}}}"

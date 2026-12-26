@@ -13,11 +13,13 @@
 # limitations under the License.
 
 import base64
-import io
 import re
 import os
 import json
-import matplotlib.pyplot as plt
+import subprocess
+import sys
+import tempfile
+import matplotlib
 import json_repair
 from typing import Dict, Any, List, Tuple
 from google.genai import types
@@ -289,37 +291,64 @@ Provide your response strictly in the following JSON format.
 # ==========================================
 
 
+PLOT_TIMEOUT_SEC = 120
+
+_PLOT_RUNNER = """
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+with open("plot_code.py", encoding="utf-8") as f:
+    code = f.read()
+exec(compile(code, "plot_code.py", "exec"), {"__name__": "__main__"})
+if plt.get_fignums():
+    plt.savefig("__figure__.jpeg", format="jpeg", bbox_inches="tight", dpi=300)
+"""
+
+
 def execute_plot_code_worker(code_text: str) -> str:
     """
     Independent plot code execution worker:
     1. Extract code
-    2. Execute plotting
+    2. Execute plotting in a separate process
     3. Return JPEG as Base64 string
+
+    The code is written by a model, so it runs in its own process with a time
+    limit, an empty working directory and none of our environment variables
+    (which can hold API keys). This is isolation from this program, not a
+    security sandbox. It also keeps parallel figures from sharing matplotlib's
+    global state.
     """
     match = re.search(r"```python(.*?)```", code_text, re.DOTALL)
     code_clean = match.group(1).strip() if match else code_text.strip()
 
-    plt.switch_backend("Agg")
-    plt.close("all")
-    plt.rcdefaults()
-
-    try:
-        exec_globals = {}
-        exec(code_clean, exec_globals)
-        if plt.get_fignums():
-            buf = io.BytesIO()
-            plt.savefig(buf, format="jpeg", bbox_inches="tight", dpi=300)
-            plt.close("all")
-
-            buf.seek(0)
-            img_bytes = buf.read()
-            return base64.b64encode(img_bytes).decode("utf-8")
-        else:
+    with tempfile.TemporaryDirectory(prefix="paper_orchestra_plot_") as cwd:
+        with open(os.path.join(cwd, "plot_code.py"), "w", encoding="utf-8") as f:
+            f.write(code_clean)
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": cwd,
+            "MPLCONFIGDIR": matplotlib.get_configdir(),
+        }
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", _PLOT_RUNNER],
+                cwd=cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=PLOT_TIMEOUT_SEC,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"Error executing plot code: timed out after {PLOT_TIMEOUT_SEC}s")
             return None
-
-    except Exception as e:
-        print(f"Error executing plot code: {e}")
-        return None
+        if proc.returncode != 0:
+            print(f"Error executing plot code: {proc.stderr[-1000:]}")
+            return None
+        figure_path = os.path.join(cwd, "__figure__.jpeg")
+        if not os.path.exists(figure_path):
+            return None
+        with open(figure_path, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
 
 
 def identity_parse(response: str):

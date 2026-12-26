@@ -27,6 +27,15 @@ import threading
 import dotenv
 
 from utils.common_utils import get_image_mime_type
+from utils.claude_utils import (
+    build_request,
+    cache_path_for,
+    call_claude,
+    generate_diagram_with_claude,
+    is_claude_model,
+    read_cache,
+    write_cache,
+)
 
 dot_file = os.path.join(os.path.dirname(__file__), "../.env")
 dotenv.load_dotenv(dot_file)
@@ -173,25 +182,49 @@ def call_gemini_with_contents(
     raw_response = None
     parsed_response = None
 
-    genai_client = get_genai_client()
+    use_claude = is_claude_model(model_name)
+    if use_claude:
+        claude_request = build_request(contents, model_name, generation_configs)
+        cache_path = cache_path_for(claude_request)
+        cached_response = read_cache(cache_path)
+        if cached_response is not None:
+            return {
+                "raw_response": cached_response,
+                "parsed_response": result_parsing_func(cached_response),
+            }
+    else:
+        genai_client = get_genai_client()
+
     for attempt in range(max_retries):
         try:
-            response = genai_client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=types.GenerateContentConfig(**generation_configs),
-            )
+            if use_claude:
+                raw_response = call_claude(claude_request)
+            else:
+                response = genai_client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(**generation_configs),
+                )
 
-            if not response or not hasattr(response, "text") or response.text is None:
-                raise ValueError("Incomplete response from Gemini API or empty text")
+                if (
+                    not response
+                    or not hasattr(response, "text")
+                    or response.text is None
+                ):
+                    raise ValueError(
+                        "Incomplete response from Gemini API or empty text"
+                    )
 
-            raw_response = response.text
+                raw_response = response.text
             parsed_response = result_parsing_func(raw_response)
 
             if check_parsed_response_not_none:
                 assert (
                     parsed_response is not None
                 ), f"Parsed response is None, Here is the raw response:\n{raw_response}"
+
+            if use_claude:
+                write_cache(cache_path, raw_response)
 
             return {
                 "raw_response": raw_response,
@@ -201,7 +234,7 @@ def call_gemini_with_contents(
         except Exception as e:
             error_msg = str(e)
             print(
-                f"Warning: Gemini API call failed on attempt {attempt + 1} of {max_retries}. Error: {error_msg}",
+                f"Warning: {model_name} call failed on attempt {attempt + 1} of {max_retries}. Error: {error_msg}",
             )
 
             if (
@@ -296,6 +329,15 @@ def generate_image_with_gemini(
     """
     if generation_configs is None:
         generation_configs = {}
+
+    if is_claude_model(model_name):
+        return generate_diagram_with_claude(
+            prompt=prompt,
+            model_name=model_name,
+            call_with_contents=call_gemini_with_contents,
+            aspect_ratio=aspect_ratio,
+            generation_configs=generation_configs,
+        )
 
     genai_client = get_genai_client()
     for attempt in range(max_retries):

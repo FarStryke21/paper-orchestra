@@ -18,6 +18,8 @@ import os
 import shutil
 from datetime import datetime
 
+from utils.claude_utils import DEFAULT_CLAUDE_MODEL, ClaudeUnavailableError
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -51,12 +53,12 @@ def main():
     )
     parser.add_argument(
         "--writer_model_name",
-        default="gemini-3.1-pro-preview",
+        default=DEFAULT_CLAUDE_MODEL,
         help="LLM for writer and literature agents.",
     )
     parser.add_argument(
         "--reflection_model_name",
-        default="gemini-3.1-pro-preview",
+        default=DEFAULT_CLAUDE_MODEL,
         help="LLM for reflection agents.",
     )
     parser.add_argument(
@@ -72,12 +74,12 @@ def main():
     )
     parser.add_argument(
         "--plotting_model_name",
-        default="gemini-3.1-pro-preview",
+        default=DEFAULT_CLAUDE_MODEL,
         help="LLM for the plotting agent.",
     )
     parser.add_argument(
         "--image_model_name",
-        default="gemini-3-pro-image-preview",
+        default=DEFAULT_CLAUDE_MODEL,
         help="Vision model if required by plotting agent.",
     )
     parser.add_argument(
@@ -173,4 +175,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ClaudeUnavailableError as e:
+        print(f"\nStopped: Claude is unavailable ({e}).")
+        print(
+            "Finished steps are saved. Rerun the same command with the same"
+            " --output_dir to resume."
+        )
+        sys.exit(2)

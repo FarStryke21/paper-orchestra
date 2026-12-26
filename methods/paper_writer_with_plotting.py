@@ -31,6 +31,7 @@ from methods.agents.plotting_agent import PlottingAgent
 from utils.common_utils import (
     create_log_folder,
 )
+from utils.claude_utils import start_run
 
 
 def write_single_paper(
@@ -66,6 +67,7 @@ def write_single_paper(
     succeed = False
 
     while (not succeed) and (cur_try < max_n_tries):
+        start_run(base_dir)
         try:
             assert osp.exists(
                 materials_dir
